@@ -1,5 +1,7 @@
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using AfterApp.Facade;
 using AfterApp.Factories;
@@ -10,21 +12,39 @@ namespace AfterApp.UI
     public partial class Form1 : Form
     {
         private const int MaxPromptLength = 100;
+        private const int WarningPromptThreshold = 85;
+        private const int DwmUseImmersiveDarkModeAttribute = 20;
 
-        private static readonly Color CardBorderColor = Color.FromArgb(203, 213, 225);
-        private static readonly Color NeutralAccentColor = Color.FromArgb(203, 213, 225);
-        private static readonly Color SuccessAccentColor = Color.FromArgb(16, 185, 129);
-        private static readonly Color SuccessBackgroundColor = Color.FromArgb(236, 253, 245);
-        private static readonly Color SuccessTextColor = Color.FromArgb(4, 120, 87);
-        private static readonly Color ErrorAccentColor = Color.FromArgb(220, 38, 38);
-        private static readonly Color ErrorBackgroundColor = Color.FromArgb(254, 242, 242);
-        private static readonly Color ErrorTextColor = Color.FromArgb(185, 28, 28);
-        private static readonly Color WarningTextColor = Color.FromArgb(180, 83, 9);
-        private static readonly Color MutedTextColor = Color.FromArgb(100, 116, 139);
-        private static readonly Color EmptyOutputTextColor = Color.FromArgb(148, 163, 184);
-        private static readonly Color OutputTextColor = Color.FromArgb(15, 23, 42);
+        private static readonly Color CardBorderDefaultColor = Color.FromArgb(38, 51, 77);
+        private static readonly Color InputBorderDefaultColor = Color.FromArgb(51, 65, 85);
+        private static readonly Color InputBorderFocusedColor = Color.FromArgb(99, 102, 241);
+
+        private static readonly Color IndigoAccentColor = Color.FromArgb(99, 102, 241);
+        private static readonly Color AmberAccentColor = Color.FromArgb(245, 158, 11);
+        private static readonly Color RoseAccentColor = Color.FromArgb(244, 63, 94);
+        private static readonly Color EmeraldAccentColor = Color.FromArgb(16, 185, 129);
+        private static readonly Color NeutralAccentColor = Color.FromArgb(71, 85, 105);
+
+        private static readonly Color SuccessFillColor = Color.FromArgb(6, 55, 42);
+        private static readonly Color SuccessBorderColor = Color.FromArgb(5, 150, 105);
+        private static readonly Color SuccessTextColor = Color.FromArgb(110, 231, 183);
+
+        private static readonly Color ErrorFillColor = Color.FromArgb(68, 15, 30);
+        private static readonly Color ErrorBorderColor = Color.FromArgb(190, 18, 60);
+        private static readonly Color ErrorTextColor = Color.FromArgb(253, 164, 175);
+
+        private static readonly Color CounterNormalFillColor = Color.FromArgb(30, 41, 59);
+        private static readonly Color CounterNormalTextColor = Color.FromArgb(148, 163, 184);
+        private static readonly Color CounterWarningFillColor = Color.FromArgb(69, 43, 8);
+        private static readonly Color CounterWarningTextColor = Color.FromArgb(252, 211, 77);
+        private static readonly Color CounterErrorFillColor = Color.FromArgb(76, 17, 32);
+        private static readonly Color CounterErrorTextColor = Color.FromArgb(253, 164, 175);
+
+        private static readonly Color OutputBodyTextColor = Color.FromArgb(226, 232, 240);
+        private static readonly Color OutputPlaceholderColor = Color.FromArgb(100, 116, 139);
 
         private readonly AiGatewayFacade _aiGateway;
+        private bool _isStatusSuccess;
 
         public Form1()
         {
@@ -34,10 +54,59 @@ namespace AfterApp.UI
             ApplyIdleState();
         }
 
+        [DllImport("dwmapi.dll", PreserveSig = true)]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+        private static extern int SetWindowTheme(IntPtr hwnd, string subAppName, string? subIdList);
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            EnableDarkTitleBar();
+            ApplyDarkScrollbarTheme(txtPrompt);
+            ApplyDarkScrollbarTheme(txtOutput);
+        }
+
+        private void EnableDarkTitleBar()
+        {
+            try
+            {
+                int useDarkMode = 1;
+                DwmSetWindowAttribute(Handle, DwmUseImmersiveDarkModeAttribute, ref useDarkMode, sizeof(int));
+            }
+            catch
+            {
+                // Safely ignore on older Windows versions that do not support dark title bars.
+            }
+        }
+
+        private static void ApplyDarkScrollbarTheme(TextBox textBox)
+        {
+            try
+            {
+                SetWindowTheme(textBox.Handle, "DarkMode_Explorer", null);
+            }
+            catch
+            {
+                // Safely ignore if the system theme API is unavailable.
+            }
+        }
+
         private static AiGatewayFacade CreateAiGateway()
         {
             IAiService productionService = AiServiceFactory.CreateProduction();
             return new AiGatewayFacade(productionService);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            using var backgroundBrush = new LinearGradientBrush(
+                ClientRectangle,
+                Color.FromArgb(11, 17, 32),
+                Color.FromArgb(15, 23, 42),
+                LinearGradientMode.Vertical);
+            e.Graphics.FillRectangle(backgroundBrush, ClientRectangle);
         }
 
         private void btnGenerate_Click(object? sender, EventArgs e)
@@ -67,45 +136,106 @@ namespace AfterApp.UI
             UpdateCharacterCount();
         }
 
-        private void CardPanel_Paint(object? sender, PaintEventArgs e)
+        private void txtPrompt_Enter(object? sender, EventArgs e)
         {
-            if (sender is not Panel panel)
-            {
-                return;
-            }
+            pnlPromptInputWrap.BorderColor = InputBorderFocusedColor;
+        }
 
-            using var borderPen = new Pen(CardBorderColor, 1);
-            var borderBounds = new Rectangle(0, 0, panel.Width - 1, panel.Height - 1);
-            e.Graphics.DrawRectangle(borderPen, borderBounds);
+        private void txtPrompt_Leave(object? sender, EventArgs e)
+        {
+            pnlPromptInputWrap.BorderColor = InputBorderDefaultColor;
+        }
+
+        private void txtPrompt_KeyDown(object? sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter && !e.Shift)
+            {
+                e.SuppressKeyPress = true;
+                btnGenerate.PerformClick();
+            }
+        }
+
+        private void pnlStatusIcon_Paint(object? sender, PaintEventArgs e)
+        {
+            Graphics graphics = e.Graphics;
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+
+            Color iconColor = _isStatusSuccess ? SuccessTextColor : ErrorTextColor;
+            var circleBounds = new RectangleF(1f, 1f, 18f, 18f);
+
+            using var pen = new Pen(iconColor, 1.8f)
+            {
+                StartCap = LineCap.Round,
+                EndCap = LineCap.Round,
+                LineJoin = LineJoin.Round
+            };
+            graphics.DrawEllipse(pen, circleBounds);
+
+            if (_isStatusSuccess)
+            {
+                PointF[] checkPoints =
+                {
+                    new PointF(6f, 10.2f),
+                    new PointF(9f, 13.2f),
+                    new PointF(14.2f, 7.2f)
+                };
+                graphics.DrawLines(pen, checkPoints);
+            }
+            else
+            {
+                graphics.DrawLine(pen, 10f, 5.8f, 10f, 10.8f);
+                using var dotBrush = new SolidBrush(iconColor);
+                graphics.FillEllipse(dotBrush, 8.9f, 12.8f, 2.2f, 2.2f);
+            }
         }
 
         private void DisplayResponse(AiResponse response)
         {
-            txtOutput.ForeColor = OutputTextColor;
-            txtOutput.Text = FormatResponseText(response.Output);
-
             string timestamp = DateTime.Now.ToString("HH:mm:ss");
+            lblEmptyOutputHint.Visible = false;
+            txtOutput.Visible = true;
+            txtOutput.ForeColor = OutputBodyTextColor;
+            txtOutput.Text = FormatResponseText(response.Output);
 
             if (response.Success)
             {
                 lblOutputMeta.Text = $"Completed at {timestamp}  ·  Offline Mock Pipeline";
-                pnlOutputAccent.BackColor = SuccessAccentColor;
-                SetStatus("Success", SuccessTextColor, SuccessBackgroundColor);
+                pnlOutputCard.AccentColor = EmeraldAccentColor;
+                pnlOutputCard.BorderColor = Color.FromArgb(20, 83, 65);
+                badgeOutputState.Text = "READY";
+                badgeOutputState.FillColor = SuccessFillColor;
+                badgeOutputState.BorderColor = SuccessBorderColor;
+                badgeOutputState.ForeColor = SuccessTextColor;
+                badgeOutputState.DotColor = EmeraldAccentColor;
+                badgeOutputState.Visible = true;
+                ShowStatus("Success", isSuccess: true);
             }
             else
             {
                 lblOutputMeta.Text = $"Failed at {timestamp}";
-                pnlOutputAccent.BackColor = ErrorAccentColor;
-                SetStatus("AI error", ErrorTextColor, ErrorBackgroundColor);
+                pnlOutputCard.AccentColor = RoseAccentColor;
+                pnlOutputCard.BorderColor = ErrorBorderColor;
+                badgeOutputState.Text = "ERROR";
+                badgeOutputState.FillColor = ErrorFillColor;
+                badgeOutputState.BorderColor = ErrorBorderColor;
+                badgeOutputState.ForeColor = ErrorTextColor;
+                badgeOutputState.DotColor = RoseAccentColor;
+                badgeOutputState.Visible = true;
+                ShowStatus("AI error", isSuccess: false);
             }
         }
 
         private void DisplayError(string message)
         {
             txtOutput.Clear();
+            txtOutput.Visible = false;
+            lblEmptyOutputHint.Text = "Fix the validation issue above and try again.";
+            lblEmptyOutputHint.Visible = true;
             lblOutputMeta.Text = "No response generated";
-            pnlOutputAccent.BackColor = ErrorAccentColor;
-            SetStatus(message, ErrorTextColor, ErrorBackgroundColor);
+            pnlOutputCard.AccentColor = RoseAccentColor;
+            pnlOutputCard.BorderColor = Color.FromArgb(95, 29, 46);
+            badgeOutputState.Visible = false;
+            ShowStatus(message, isSuccess: false);
         }
 
         private void ResetForm()
@@ -120,36 +250,54 @@ namespace AfterApp.UI
         private void ApplyIdleState()
         {
             lblOutputMeta.Text = "Waiting for a prompt...";
-            txtOutput.ForeColor = EmptyOutputTextColor;
-            pnlOutputAccent.BackColor = NeutralAccentColor;
-            SetStatus(string.Empty, MutedTextColor, BackColor);
+            lblEmptyOutputHint.Text = "Your AI response will appear here once you submit a prompt.";
+            lblEmptyOutputHint.Visible = true;
+            txtOutput.Visible = false;
+            txtOutput.ForeColor = OutputPlaceholderColor;
+            pnlOutputCard.AccentColor = NeutralAccentColor;
+            pnlOutputCard.BorderColor = CardBorderDefaultColor;
+            badgeOutputState.Visible = false;
+            lblStatus.Text = string.Empty;
             pnlStatusBar.Visible = false;
         }
 
-        private void SetStatus(string message, Color textColor, Color backgroundColor)
+        private void ShowStatus(string message, bool isSuccess)
         {
+            _isStatusSuccess = isSuccess;
             lblStatus.Text = message;
-            lblStatus.ForeColor = textColor;
-            pnlStatusBar.BackColor = backgroundColor;
-            pnlStatusBar.Visible = !string.IsNullOrEmpty(message);
+            lblStatus.ForeColor = isSuccess ? SuccessTextColor : ErrorTextColor;
+            pnlStatusBar.FillColor = isSuccess ? SuccessFillColor : ErrorFillColor;
+            pnlStatusBar.BorderColor = isSuccess ? SuccessBorderColor : ErrorBorderColor;
+            pnlStatusBar.Visible = true;
+            pnlStatusIcon.Invalidate();
         }
 
         private void UpdateCharacterCount()
         {
             int currentLength = txtPrompt.Text.Length;
-            lblCharCount.Text = $"{currentLength} / {MaxPromptLength}";
+            badgeCharCount.Text = $"{currentLength} / {MaxPromptLength}";
+            barPromptLength.Value = currentLength;
 
             if (currentLength > MaxPromptLength)
             {
-                lblCharCount.ForeColor = ErrorTextColor;
+                badgeCharCount.FillColor = CounterErrorFillColor;
+                badgeCharCount.BorderColor = ErrorBorderColor;
+                badgeCharCount.ForeColor = CounterErrorTextColor;
+                barPromptLength.FillColor = RoseAccentColor;
             }
-            else if (currentLength >= 85)
+            else if (currentLength >= WarningPromptThreshold)
             {
-                lblCharCount.ForeColor = WarningTextColor;
+                badgeCharCount.FillColor = CounterWarningFillColor;
+                badgeCharCount.BorderColor = AmberAccentColor;
+                badgeCharCount.ForeColor = CounterWarningTextColor;
+                barPromptLength.FillColor = AmberAccentColor;
             }
             else
             {
-                lblCharCount.ForeColor = MutedTextColor;
+                badgeCharCount.FillColor = CounterNormalFillColor;
+                badgeCharCount.BorderColor = InputBorderDefaultColor;
+                badgeCharCount.ForeColor = CounterNormalTextColor;
+                barPromptLength.FillColor = IndigoAccentColor;
             }
         }
 
