@@ -46,12 +46,23 @@ namespace AfterApp.UI
         private readonly AiGatewayFacade _aiGateway;
         private bool _isStatusSuccess;
 
+        // ─────────────────────────────────────────────────────────────
+        // Mode helpers: online when an API key exists in the environment
+        // ─────────────────────────────────────────────────────────────
+        private static bool IsOnlineMode =>
+            !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GROQ_API_KEY")) ||
+            !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENROUTER_API_KEY"));
+
+        private static string ModeLabel =>
+            IsOnlineMode ? "Online AI" : "Offline Mock Pipeline";
+
         public Form1()
         {
             InitializeComponent();
             _aiGateway = CreateAiGateway();
             UpdateCharacterCount();
             ApplyIdleState();
+            UpdateModeBadge();
         }
 
         [DllImport("dwmapi.dll", PreserveSig = true)]
@@ -77,7 +88,7 @@ namespace AfterApp.UI
             }
             catch
             {
-                // Safely ignore on older Windows versions that do not support dark title bars.
+                // Ignore on older Windows versions.
             }
         }
 
@@ -89,14 +100,38 @@ namespace AfterApp.UI
             }
             catch
             {
-                // Safely ignore if the system theme API is unavailable.
+                // Ignore if not supported.
             }
         }
 
+        // Uses online adapter if env key is present, otherwise the offline mock.
         private static AiGatewayFacade CreateAiGateway()
         {
-            IAiService productionService = AiServiceFactory.CreateProduction();
+            IAiService productionService = AiServiceFactory.CreateFromEnvironment();
             return new AiGatewayFacade(productionService);
+        }
+
+        // Update the top-right status pill: ONLINE AI (green) or OFFLINE DEMO (purple)
+        private void UpdateModeBadge()
+        {
+            badgeOffline.Text = IsOnlineMode ? "ONLINE AI" : "OFFLINE DEMO";
+
+            if (IsOnlineMode)
+            {
+                badgeOffline.BorderColor = Color.FromArgb(5, 150, 105);
+                badgeOffline.DotColor = Color.FromArgb(16, 185, 129);
+                badgeOffline.FillColor = Color.FromArgb(6, 55, 42);
+                badgeOffline.ForeColor = Color.FromArgb(110, 231, 183);
+            }
+            else
+            {
+                badgeOffline.BorderColor = Color.FromArgb(67, 56, 202);
+                badgeOffline.DotColor = Color.FromArgb(129, 140, 248);
+                badgeOffline.FillColor = Color.FromArgb(30, 27, 75);
+                badgeOffline.ForeColor = Color.FromArgb(199, 210, 254);
+            }
+
+            badgeOffline.Invalidate();
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)
@@ -199,7 +234,7 @@ namespace AfterApp.UI
 
             if (response.Success)
             {
-                lblOutputMeta.Text = $"Completed at {timestamp}  ·  Offline Mock Pipeline";
+                lblOutputMeta.Text = $"Completed at {timestamp}  ·  {ModeLabel}";
                 pnlOutputCard.AccentColor = EmeraldAccentColor;
                 pnlOutputCard.BorderColor = Color.FromArgb(20, 83, 65);
                 badgeOutputState.Text = "READY";
@@ -212,7 +247,7 @@ namespace AfterApp.UI
             }
             else
             {
-                lblOutputMeta.Text = $"Failed at {timestamp}";
+                lblOutputMeta.Text = $"Failed at {timestamp}  ·  {ModeLabel}";
                 pnlOutputCard.AccentColor = RoseAccentColor;
                 pnlOutputCard.BorderColor = ErrorBorderColor;
                 badgeOutputState.Text = "ERROR";
@@ -312,6 +347,10 @@ namespace AfterApp.UI
             }
 
             return trimmedOutput;
+        }
+
+        private void pnlHeader_Paint(object sender, PaintEventArgs e)
+        {
         }
     }
 }
