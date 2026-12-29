@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="AfterApp.Tests/AfterApp.Tests.csproj" Id="85131a03-ec48-4e41-a391-098e100acc23" />
+  <Project Path="AfterApp.UI/AfterApp.UI.csproj" Id="a7f19c4e-3b2d-4e85-9a61-5c8e2d7b4f10" />
   <Project Path="AfterApp/AfterApp.csproj" Id="112bbf76-6603-4627-9452-cc3ce4c96642" />
   <Project Path="BeforeApp/BeforeApp.csproj" Id="3cbd39bf-9cc2-4e5f-aace-085ff1fb64dd" />
 </Solution>
