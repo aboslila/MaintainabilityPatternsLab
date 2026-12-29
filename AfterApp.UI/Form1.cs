@@ -43,26 +43,36 @@ namespace AfterApp.UI
         private static readonly Color OutputBodyTextColor = Color.FromArgb(226, 232, 240);
         private static readonly Color OutputPlaceholderColor = Color.FromArgb(100, 116, 139);
 
-        private readonly AiGatewayFacade _aiGateway;
+        // Not readonly anymore — the toggle replaces the gateway
+        private AiGatewayFacade _aiGateway;
         private bool _isStatusSuccess;
 
-        // ─────────────────────────────────────────────────────────────
-        // Mode helpers: online when an API key exists in the environment
-        // ─────────────────────────────────────────────────────────────
+        // Manual offline override (used by the badge toggle)
+        private bool _manualOffline;
+
+        // True when an API key exists in the environment
         private static bool IsOnlineMode =>
             !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GROQ_API_KEY")) ||
             !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENROUTER_API_KEY"));
 
-        private static string ModeLabel =>
-            IsOnlineMode ? "Online AI" : "Offline Mock Pipeline";
+        // Active mode: key exists AND user has not manually forced offline
+        private bool IsActiveOnline => !_manualOffline && IsOnlineMode;
+
+        // Label shown in the output meta line
+        private string ActiveModeLabel =>
+            IsActiveOnline ? "Online AI" : "Offline Mock Pipeline";
 
         public Form1()
         {
             InitializeComponent();
-            _aiGateway = CreateAiGateway();
+            RecreateGateway();
             UpdateCharacterCount();
             ApplyIdleState();
             UpdateModeBadge();
+
+            // Make the top-right pill clickable to toggle Online <-> Offline
+            badgeOffline.Click += BadgeOffline_Click;
+            badgeOffline.Cursor = Cursors.Hand;
         }
 
         [DllImport("dwmapi.dll", PreserveSig = true)]
@@ -86,37 +96,39 @@ namespace AfterApp.UI
                 int useDarkMode = 1;
                 DwmSetWindowAttribute(Handle, DwmUseImmersiveDarkModeAttribute, ref useDarkMode, sizeof(int));
             }
-            catch
-            {
-                // Ignore on older Windows versions.
-            }
+            catch { }
         }
 
         private static void ApplyDarkScrollbarTheme(TextBox textBox)
         {
-            try
-            {
-                SetWindowTheme(textBox.Handle, "DarkMode_Explorer", null);
-            }
-            catch
-            {
-                // Ignore if not supported.
-            }
+            try { SetWindowTheme(textBox.Handle, "DarkMode_Explorer", null); }
+            catch { }
         }
 
-        // Uses online adapter if env key is present, otherwise the offline mock.
-        private static AiGatewayFacade CreateAiGateway()
+        // Builds the gateway from the active mode
+        private void RecreateGateway()
         {
-            IAiService productionService = AiServiceFactory.CreateFromEnvironment();
-            return new AiGatewayFacade(productionService);
+            IAiService productionService = IsActiveOnline
+                ? AiServiceFactory.CreateFromEnvironment()
+                : AiServiceFactory.CreateProduction();
+            _aiGateway = new AiGatewayFacade(productionService);
         }
 
-        // Update the top-right status pill: ONLINE AI (green) or OFFLINE DEMO (purple)
+        // Click on the pill toggles Online <-> Offline (only if a key exists)
+        private void BadgeOffline_Click(object? sender, EventArgs e)
+        {
+            if (!IsOnlineMode) return; // no key -> already offline, nothing to toggle
+            _manualOffline = !_manualOffline;
+            RecreateGateway();
+            UpdateModeBadge();
+        }
+
+        // Updates the pill text and colors according to active mode
         private void UpdateModeBadge()
         {
-            badgeOffline.Text = IsOnlineMode ? "ONLINE AI" : "OFFLINE DEMO";
+            badgeOffline.Text = IsActiveOnline ? "ONLINE AI" : "OFFLINE DEMO";
 
-            if (IsOnlineMode)
+            if (IsActiveOnline)
             {
                 badgeOffline.BorderColor = Color.FromArgb(5, 150, 105);
                 badgeOffline.DotColor = Color.FromArgb(16, 185, 129);
@@ -161,25 +173,13 @@ namespace AfterApp.UI
             }
         }
 
-        private void btnClear_Click(object? sender, EventArgs e)
-        {
-            ResetForm();
-        }
+        private void btnClear_Click(object? sender, EventArgs e) => ResetForm();
 
-        private void txtPrompt_TextChanged(object? sender, EventArgs e)
-        {
-            UpdateCharacterCount();
-        }
-
-        private void txtPrompt_Enter(object? sender, EventArgs e)
-        {
+        private void txtPrompt_TextChanged(object? sender, EventArgs e) => UpdateCharacterCount();
+        private void txtPrompt_Enter(object? sender, EventArgs e) =>
             pnlPromptInputWrap.BorderColor = InputBorderFocusedColor;
-        }
-
-        private void txtPrompt_Leave(object? sender, EventArgs e)
-        {
+        private void txtPrompt_Leave(object? sender, EventArgs e) =>
             pnlPromptInputWrap.BorderColor = InputBorderDefaultColor;
-        }
 
         private void txtPrompt_KeyDown(object? sender, KeyEventArgs e)
         {
@@ -234,7 +234,7 @@ namespace AfterApp.UI
 
             if (response.Success)
             {
-                lblOutputMeta.Text = $"Completed at {timestamp}  ·  {ModeLabel}";
+                lblOutputMeta.Text = $"Completed at {timestamp}  ·  {ActiveModeLabel}";
                 pnlOutputCard.AccentColor = EmeraldAccentColor;
                 pnlOutputCard.BorderColor = Color.FromArgb(20, 83, 65);
                 badgeOutputState.Text = "READY";
@@ -247,7 +247,7 @@ namespace AfterApp.UI
             }
             else
             {
-                lblOutputMeta.Text = $"Failed at {timestamp}  ·  {ModeLabel}";
+                lblOutputMeta.Text = $"Failed at {timestamp}  ·  {ActiveModeLabel}";
                 pnlOutputCard.AccentColor = RoseAccentColor;
                 pnlOutputCard.BorderColor = ErrorBorderColor;
                 badgeOutputState.Text = "ERROR";
@@ -340,17 +340,11 @@ namespace AfterApp.UI
         {
             const string responsePrefix = "[AI RESPONSE] ";
             string trimmedOutput = rawOutput.Trim();
-
             if (trimmedOutput.StartsWith(responsePrefix, StringComparison.Ordinal))
-            {
                 return trimmedOutput.Substring(responsePrefix.Length);
-            }
-
             return trimmedOutput;
         }
 
-        private void pnlHeader_Paint(object sender, PaintEventArgs e)
-        {
-        }
+        private void pnlHeader_Paint(object sender, PaintEventArgs e) { }
     }
 }
